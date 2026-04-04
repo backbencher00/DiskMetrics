@@ -9,9 +9,11 @@ interface DataPoint {
 interface DiskChartProps {
   data: DataPoint[];
   title: string;
+  tickFormatter?: (value: string) => string; // ← NEW
+  tickInterval?: number;                      // ← NEW
 }
 
-export function DiskChart({ data, title }: DiskChartProps) {
+export function DiskChart({ data, title, tickFormatter, tickInterval = 0 }: DiskChartProps) {
   return (
     <div className="w-full h-full">
       <h3 className="mb-4 text-center">{title}</h3>
@@ -27,27 +29,29 @@ export function DiskChart({ data, title }: DiskChartProps) {
             </linearGradient>
           </defs>
           <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-          <XAxis 
-            dataKey="time" 
+          <XAxis
+            dataKey="time"
             className="text-sm"
             tick={{ fill: 'currentColor' }}
+            tickFormatter={tickFormatter}  // ← NEW: dynamic label format
+            interval={tickInterval}         // ← NEW: smart tick spacing
           />
-          <YAxis 
+          <YAxis
             yAxisId="left"
             label={{ value: 'Provisioned Disk (GB)', angle: -90, position: 'insideLeft' }}
             className="text-sm"
             tick={{ fill: 'currentColor' }}
           />
-          <YAxis 
+          <YAxis
             yAxisId="right"
             orientation="right"
             label={{ value: 'Disk Utilization (%)', angle: 90, position: 'insideRight' }}
             className="text-sm"
             tick={{ fill: 'currentColor' }}
           />
-          <Tooltip 
-            contentStyle={{ 
-              backgroundColor: 'hsl(var(--card))', 
+          <Tooltip
+            contentStyle={{
+              backgroundColor: 'hsl(var(--card))',
               border: '1px solid hsl(var(--border))',
               borderRadius: '8px'
             }}

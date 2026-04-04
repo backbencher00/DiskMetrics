@@ -1,0 +1,257 @@
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font-sans);background:transparent}
+:root{
+  --sb-bg:#f5f5f7;--sb-border:#e0e0e6;--sb-text:#1a1a2e;--sb-muted:#888;
+  --main-bg:#fff;--card-bg:#fff;--card-border:#e8e8ee;
+  --tab-active:#030213;--tab-text:#666;
+  --green:#22c55e;--amber:#f59e0b;--red:#ef4444;
+  --chart-blue:#6366f1;--chart-teal:#14b8a6;
+}
+.dash{display:flex;height:580px;border:0.5px solid var(--card-border);border-radius:12px;overflow:hidden;background:var(--main-bg)}
+.sidebar{width:0;min-width:0;background:var(--sb-bg);border-right:0.5px solid var(--sb-border);transition:width .25s ease;overflow:hidden;display:flex;flex-direction:column;flex-shrink:0}
+.sidebar.open{width:220px}
+.sb-inner{width:220px;display:flex;flex-direction:column;height:100%}
+.sb-header{padding:16px 14px 12px;border-bottom:0.5px solid var(--sb-border)}
+.sb-label{font-size:9px;text-transform:uppercase;letter-spacing:.12em;color:var(--sb-muted);margin-bottom:2px}
+.sb-client{font-size:14px;font-weight:500;color:var(--sb-text)}
+.sb-nav{flex:1;overflow-y:auto;padding:8px 6px}
+.vm-row{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;cursor:pointer;font-size:12px;color:var(--sb-text);transition:background .15s;user-select:none}
+.vm-row:hover,.vm-row.active{background:#e9ebef}
+.vm-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.vm-name{flex:1}
+.vm-id{font-size:9px;font-family:monospace;opacity:.4}
+.mp-list{margin-left:20px;margin-bottom:4px}
+.mp-row{display:flex;align-items:center;justify-content:space-between;padding:5px 10px;border-radius:6px;cursor:pointer;font-size:11px;font-family:monospace;color:var(--sb-text);opacity:.8;transition:background .15s}
+.mp-row:hover{background:#e9ebef;opacity:1}
+.mp-row.active{background:#030213;color:#fff;opacity:1}
+.mp-badge{padding:2px 6px;border-radius:4px;font-size:9px;font-weight:600;color:#fff}
+.sb-legend{padding:10px 14px;border-top:0.5px solid var(--sb-border);font-size:9px;color:var(--sb-muted)}
+.sb-legend p{text-transform:uppercase;letter-spacing:.1em;font-weight:500;margin-bottom:6px}
+.legend-row{display:flex;align-items:center;gap:6px;margin-bottom:3px}
+.legend-dot{width:7px;height:7px;border-radius:50%}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.topbar{display:flex;align-items:center;gap:10px;padding:16px 20px 10px;border-bottom:0.5px solid var(--card-border)}
+.hamburger{display:flex;flex-direction:column;gap:4px;padding:6px;border-radius:6px;cursor:pointer;border:none;background:none}
+.hamburger:hover{background:#f0f0f4}
+.hline{width:18px;height:2px;background:var(--sb-text);border-radius:1px;display:block}
+.htitle h2{font-size:15px;font-weight:500;color:var(--sb-text)}
+.htitle p{font-size:11px;color:var(--sb-muted)}
+.status-bar{display:flex;align-items:center;gap:12px;padding:6px 20px;font-size:11px;color:var(--sb-text)}
+.live-dot{width:7px;height:7px;background:var(--green);border-radius:50%;display:inline-block;margin-right:4px}
+.pts{color:var(--sb-muted)}
+.tabs-row{display:flex;gap:2px;padding:8px 20px 0;border-bottom:0.5px solid var(--card-border)}
+.tab{padding:6px 14px;border-radius:6px 6px 0 0;font-size:12px;cursor:pointer;color:var(--tab-text);border:none;background:none;transition:background .15s}
+.tab.active{background:#fff;color:var(--tab-active);font-weight:500;border:0.5px solid var(--card-border);border-bottom:0.5px solid #fff;margin-bottom:-0.5px}
+.chart-area{flex:1;padding:14px 20px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.chart-header{display:flex;justify-content:space-between;align-items:center}
+.chart-title{font-size:13px;font-weight:500;color:var(--sb-text)}
+.vm-badge{display:flex;align-items:center;gap:12px;border:0.5px solid var(--card-border);border-radius:8px;padding:6px 14px;font-size:11px}
+.vb-sep{width:1px;height:24px;background:var(--card-border)}
+.vb-label{color:var(--sb-muted);font-size:9px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:1px}
+.vb-val{font-weight:500;font-family:monospace;font-size:11px;color:var(--sb-text)}
+.chart-wrap{flex:1;position:relative;min-height:180px}
+.stat-row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:0 20px 14px}
+.stat-card{background:#f8f8fa;border-radius:8px;padding:10px 14px}
+.stat-label{font-size:10px;color:var(--sb-muted);margin-bottom:4px}
+.stat-val{font-size:20px;font-weight:500;color:var(--sb-text)}
+</style>
+
+<div class="dash" id="dash">
+  <div class="sidebar" id="sidebar">
+    <div class="sb-inner">
+      <div class="sb-header">
+        <div class="sb-label">Client</div>
+        <div class="sb-client">Acme Corp</div>
+      </div>
+      <nav class="sb-nav" id="sbNav"></nav>
+      <div class="sb-legend">
+        <p>Surge rate</p>
+        <div class="legend-row"><div class="legend-dot" style="background:#22c55e"></div>Healthy &lt; 60%</div>
+        <div class="legend-row"><div class="legend-dot" style="background:#f59e0b"></div>Warning 60–79%</div>
+        <div class="legend-row"><div class="legend-dot" style="background:#ef4444"></div>Critical ≥ 80%</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="topbar">
+      <button class="hamburger" id="burger">
+        <span class="hline"></span><span class="hline"></span><span class="hline"></span>
+      </button>
+      <div class="htitle">
+        <h2>Disk Allocation Dashboard</h2>
+        <p>Monitor disk provisioning and utilisation over time</p>
+      </div>
+    </div>
+    <div class="status-bar">
+      <span><span class="live-dot"></span>Live — receiving data</span>
+      <span class="pts" id="ptCount">0 data points</span>
+    </div>
+    <div class="tabs-row" id="tabsRow"></div>
+    <div class="chart-area">
+      <div class="chart-header">
+        <div class="chart-title">Disk Allocation vs Time</div>
+        <div class="vm-badge">
+          <div><div class="vb-label">Virtual Machine</div><div class="vb-val" id="vmLabel">prod-vm-01</div></div>
+          <div class="vb-sep"></div>
+          <div><div class="vb-label">Mount Point</div><div class="vb-val" id="mpLabel">/dev/sda1</div></div>
+        </div>
+      </div>
+      <div class="chart-wrap"><canvas id="diskChart"></canvas></div>
+    </div>
+    <div class="stat-row">
+      <div class="stat-card"><div class="stat-label">Provisioned Disk</div><div class="stat-val" id="sv1">60G</div></div>
+      <div class="stat-card"><div class="stat-label">Current Utilisation</div><div class="stat-val" id="sv2">58%</div></div>
+      <div class="stat-card"><div class="stat-label">Available Storage</div><div class="stat-val" id="sv3">25G</div></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+const VMS = [
+  { id:'vm-01', name:'Laptop1', surge:58, mps:[{id:'C',label:'C Drive',util:72},{id:'D',label:'D Drive',util:45},{id:'E',label:'E Drive',util:88}] },
+  { id:'vm-02', name:'Laptop2', surge:30, mps:[{id:'C',label:'C Drive',util:35},{id:'D',label:'D Drive',util:20}] },
+  { id:'vm-03', name:'Laptop3', surge:91, mps:[{id:'C',label:'C Drive',util:90},{id:'E',label:'E Drive',util:95}] },
+];
+const surgeColor = r => r>=80?'#ef4444':r>=60?'#f59e0b':'#22c55e';
+const badgeColor = p => p>=80?'#ef4444':p>=60?'#f59e0b':'#22c55e';
+const TABS = ['Minutes','Hours','Days','Months'];
+
+let selVM=null, selMP=null, activePeriod='Minutes', sidebarOpen=false;
+const allData = [];
+
+// Build tabs
+const tabsRow = document.getElementById('tabsRow');
+TABS.forEach(t => {
+  const b = document.createElement('button');
+  b.className = 'tab' + (t===activePeriod?' active':'');
+  b.textContent = t;
+  b.onclick = () => { activePeriod=t; updateTabs(); reformatChart(); };
+  tabsRow.appendChild(b);
+});
+
+function updateTabs(){
+  tabsRow.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.textContent===activePeriod));
+}
+
+// Build sidebar
+function buildSidebar(){
+  const nav = document.getElementById('sbNav');
+  nav.innerHTML='';
+  VMS.forEach(vm=>{
+    const vmDiv=document.createElement('div');
+    const row=document.createElement('div');
+    row.className='vm-row'+(selVM===vm.id?' active':'');
+    row.innerHTML=`<div class="vm-dot" style="background:${surgeColor(vm.surge)}"></div><span class="vm-name">${vm.name}</span><span class="vm-id">${vm.id}</span>`;
+    row.onclick=()=>{ selVM=selVM===vm.id?null:vm.id; selMP=null; updateLabels(); buildSidebar(); };
+    vmDiv.appendChild(row);
+    if(selVM===vm.id){
+      const mpList=document.createElement('div');
+      mpList.className='mp-list';
+      vm.mps.forEach(mp=>{
+        const r=document.createElement('div');
+        r.className='mp-row'+(selMP===mp.id?' active':'');
+        r.innerHTML=`<span>${mp.label}</span><span class="mp-badge" style="background:${badgeColor(mp.util)}">${mp.util}%</span>`;
+        r.onclick=(e)=>{ e.stopPropagation(); selMP=mp.id; updateLabels(); buildSidebar(); };
+        mpList.appendChild(r);
+      });
+      vmDiv.appendChild(mpList);
+    }
+    nav.appendChild(vmDiv);
+  });
+}
+
+function updateLabels(){
+  const vm=VMS.find(v=>v.id===selVM);
+  const mp=vm?.mps.find(m=>m.id===selMP);
+  document.getElementById('vmLabel').textContent = vm?vm.name:'prod-vm-01';
+  document.getElementById('mpLabel').textContent = mp?`${mp.label} (${mp.id}:)`:'/dev/sda1';
+}
+
+// Hamburger
+document.getElementById('burger').onclick=()=>{
+  sidebarOpen=!sidebarOpen;
+  document.getElementById('sidebar').classList.toggle('open',sidebarOpen);
+};
+
+// Chart
+const ctx = document.getElementById('diskChart').getContext('2d');
+const chart = new Chart(ctx,{
+  type:'line',
+  data:{
+    labels:[],
+    datasets:[
+      {label:'Provisioned Disk (GB)',data:[],borderColor:'#6366f1',backgroundColor:'rgba(99,102,241,0.08)',fill:true,tension:.3,pointRadius:2,yAxisID:'y'},
+      {label:'Disk Utilisation (%)',data:[],borderColor:'#14b8a6',backgroundColor:'rgba(20,184,166,0.06)',fill:true,tension:.3,pointRadius:2,yAxisID:'y2'}
+    ]
+  },
+  options:{
+    responsive:true,maintainAspectRatio:false,
+    animation:{duration:0},
+    plugins:{legend:{display:false}},
+    scales:{
+      x:{ticks:{color:'#888',font:{size:10},maxTicksLimit:10,maxRotation:0},grid:{color:'rgba(0,0,0,0.05)'}},
+      y:{position:'left',ticks:{color:'#6366f1',font:{size:10}},title:{display:true,text:'Provisioned (GB)',color:'#6366f1',font:{size:9}},grid:{color:'rgba(0,0,0,0.04)'}},
+      y2:{position:'right',ticks:{color:'#14b8a6',font:{size:10}},title:{display:true,text:'Utilisation (%)',color:'#14b8a6',font:{size:9}},grid:{display:false}}
+    }
+  }
+});
+
+// Custom legend
+const legendHtml=`<div style="display:flex;gap:16px;font-size:11px;color:#666;padding:4px 0 0">
+  <span style="display:flex;align-items:center;gap:5px"><span style="width:10px;height:3px;background:#6366f1;border-radius:2px;display:inline-block"></span>Provisioned Disk</span>
+  <span style="display:flex;align-items:center;gap:5px"><span style="width:10px;height:3px;background:#14b8a6;border-radius:2px;display:inline-block"></span>Disk Utilisation</span>
+</div>`;
+document.querySelector('.chart-wrap').insertAdjacentHTML('afterend',legendHtml);
+
+function formatLabel(iso){
+  const d=new Date(iso);
+  const n=allData.length;
+  switch(activePeriod){
+    case 'Minutes':
+      if(n<=60) return d.toLocaleTimeString();
+      if(n<=300) return d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+      return d.toLocaleTimeString([],{hour:'2-digit'})+':00';
+    case 'Hours': return d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+    case 'Days': return d.toLocaleDateString([],{month:'short',day:'numeric'});
+    case 'Months': return d.toLocaleDateString([],{month:'short',year:'numeric'});
+    default: return d.toLocaleTimeString();
+  }
+}
+
+function reformatChart(){
+  chart.data.labels = allData.map(p=>formatLabel(p.t));
+  chart.update('none');
+}
+
+function addPoint(t,prov,util){
+  allData.push({t,prov,util});
+  chart.data.labels.push(formatLabel(t));
+  chart.data.datasets[0].data.push(prov);
+  chart.data.datasets[1].data.push(util);
+  const n=allData.length;
+  document.getElementById('ptCount').textContent=n.toLocaleString()+' data points';
+  chart.update('none');
+}
+
+// Simulated live data
+let base=Date.now()-60000;
+let provVal=60, utilVal=58;
+function tick(){
+  base+=30000;
+  provVal=Math.max(20,Math.min(100,provVal+(Math.random()-.48)*2));
+  utilVal=Math.max(10,Math.min(100,utilVal+(Math.random()-.47)*3));
+  addPoint(new Date(base).toISOString(),Math.round(provVal),Math.round(utilVal));
+  document.getElementById('sv2').textContent=Math.round(utilVal)+'%';
+}
+// Pre-fill 20 historical points
+for(let i=20;i>0;i--){ base-=30000; }
+for(let i=0;i<20;i++){ tick(); }
+base=Date.now();
+setInterval(tick,1500);
+
+buildSidebar();
+</script>
