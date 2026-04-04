@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "dev": "vite"
+    "dev": "vite",
+    "dev:clean": "kill -9 $(lsof -ti:5173) 2>/dev/null; vite"
   },
   "dependencies": {
     "@emotion/react": "11.14.0",

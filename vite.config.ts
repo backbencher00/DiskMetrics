@@ -17,4 +17,9 @@ export default defineConfig({
     global: 'globalThis',   // 👈 added
   },
   assetsInclude: ['**/*.svg', '**/*.csv'],
+    server: {
+      port: 5173,
+      strictPort: true, // 🔥 important
+    }
 })
+
