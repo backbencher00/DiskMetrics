@@ -1,19 +1,35 @@
-import { useState, useEffect, useRef} from 'react';
+import { useState, useEffect, useRef } from 'react';
 import SockJS from "sockjs-client";
 import { Client } from "@stomp/stompjs";
 import { Card, CardContent, CardHeader, CardTitle } from './components/ui/card';
 import { DiskChart } from './components/DiskChart';
 import { LoginPage } from './components/LoginPage';
 import { useAuth } from './context/AuthContext';
+import { OnboardingPage } from './components/OnboardingPage';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
+type VmSummary = {
+  vmName:      string;
+  mountPoints: string[];
+};
+
+type VmListResponse = {
+  vms:      VmSummary[];
+  page:     number;
+  size:     number;
+  totalVms: number;
+  hasMore:  boolean;
+};
+
 type TimeRange =
+  | "LAST_8_HOUR"
   | "LAST_12_HOUR" | "LAST_24_HOUR" | "LAST_48_HOUR"
   | "LAST_SEVEN_DAYS" | "LAST_THIRTY_DAYS"
   | "LAST_THREE_MONTHS" | "LAST_SIX_MONTHS";
 
 const TIME_RANGE_LABELS: Record<TimeRange, string> = {
+  LAST_8_HOUR:       "8 Hours",
   LAST_12_HOUR:      "12 Hours",
   LAST_24_HOUR:      "24 Hours",
   LAST_48_HOUR:      "48 Hours",
@@ -33,10 +49,10 @@ type DiskMetrics = {
 };
 
 type ChartPoint = {
-    rawTime:         string;
-    provisionedDisk: number;
-    diskUtilization: number;
-    timestampMs:     number;   // ← add this for dedup
+  rawTime:         string;
+  provisionedDisk: number;
+  diskUtilization: number;
+  timestampMs:     number;
 };
 
 type SurgeResult = {
@@ -50,15 +66,6 @@ type SurgeResult = {
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-const CLIENT_DATA = {
-  name: "Acme Corp",
-  vms: [
-    { id: "vm-laptop-01", name: "Laptop1", surgeRate: 58, mountPoints: [{ id: "C", label: "C Drive", utilization: 72 }, { id: "D", label: "D Drive", utilization: 45 }, { id: "E", label: "E Drive", utilization: 88 }] },
-    { id: "vm-laptop-02", name: "Laptop2", surgeRate: 30, mountPoints: [{ id: "C", label: "C Drive", utilization: 35 }, { id: "D", label: "D Drive", utilization: 20 }] },
-    { id: "vm-laptop-03", name: "Laptop3", surgeRate: 91, mountPoints: [{ id: "C", label: "C Drive", utilization: 90 }, { id: "E", label: "E Drive", utilization: 95 }] },
-  ],
-};
-
 const SURGE_COLOR: Record<string, string> = {
   STABLE:     "#94a3b8",
   LOW:        "#22c55e",
@@ -70,9 +77,7 @@ const SURGE_COLOR: Record<string, string> = {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const getSurgeColor    = (rate: number) => rate >= 80 ? "#ef4444" : rate >= 60 ? "#f59e0b" : "#22c55e";
-const getUtilBadgeClass = (pct: number) => pct >= 80 ? "bg-red-500" : pct >= 60 ? "bg-amber-500" : "bg-green-500";
-const parsePercent      = (val?: string) => val ? parseFloat(val.replace("%", "")) || 0 : 0;
+const parsePercent     = (val?: string) => val ? parseFloat(val.replace("%", "")) || 0 : 0;
 
 const buildTickFormatter = (totalPoints: number) => (rawTime: string): string => {
   const d = new Date(rawTime);
@@ -90,100 +95,162 @@ const buildTickInterval = (n: number) =>
 function Dashboard() {
   const { token, logout, authFetch } = useAuth();
 
-  const [timeRange,       setTimeRange]       = useState<TimeRange>("LAST_48_HOUR");
+  // VM list state
+  const [vmList,          setVmList]          = useState<VmSummary[]>([]);
+  const [hasMore,         setHasMore]         = useState(false);
+  const [page,            setPage]            = useState(0);
+
+  // Selection state
+  const [selectedVMId,    setSelectedVMId]    = useState<string>("");
+  const [selectedMountId, setSelectedMountId] = useState<string>("");
+  const [timeRange,       setTimeRange]       = useState<TimeRange>("LAST_8_HOUR");
+
+  // Chart + metrics state
   const [chartData,       setChartData]       = useState<ChartPoint[]>([]);
   const [metrics,         setMetrics]         = useState<DiskMetrics | null>(null);
   const [surgeResult,     setSurgeResult]     = useState<SurgeResult | null>(null);
+
+  // UI state
   const [connected,       setConnected]       = useState(false);
-  const [sidebarOpen,     setSidebarOpen]     = useState(false);
-  const [selectedVMId,    setSelectedVMId]    = useState<string>("vm-laptop-01");
-  const [selectedMountId, setSelectedMountId] = useState<string>("C");
+  const [sidebarOpen,     setSidebarOpen]     = useState(true);
   const [loading,         setLoading]         = useState(false);
 
-    //── 0. Ref to track the latest timestamp already in the chart ───────────────────
-    const latestTimestampRef = useRef<number>(0);
+  // Dedup ref — WebSocket only appends points newer than this
+  const latestTimestampRef = useRef<number>(0);
 
-// ── 1. Historical fetch — sets baseline, tracks latest timestamp ──────────────
-useEffect(() => {
-  if (!selectedVMId || !selectedMountId) return;
-  setLoading(true);
+  // ── STEP 1: On login → fetch first 20 VMs, auto-select first VM + mount ──────
+  useEffect(() => {
+    authFetch(`http://localhost:3117/api/dashboard/vms?page=0&size=20`)
+      .then((res) => res.json())
+      .then((data: VmListResponse) => {
+        setVmList(data.vms);
+        setHasMore(data.hasMore);
 
-  authFetch(
-    `http://localhost:3117/api/dashboard/metrics` +
-    `?vmName=${selectedVMId}&mountPoint=${selectedMountId}&timeRange=${timeRange}`
-  )
-    .then((res) => res.json())
-    .then((data) => {
-      const points: ChartPoint[] = (data.historicalPoints ?? []).map((p: any) => ({
-        rawTime:         new Date(p.timestampMs).toISOString(),
-        provisionedDisk: p.totalCapacityGb,
-        diskUtilization: p.utilizationPct,
-        timestampMs:     p.timestampMs,         // ← keep raw ms for dedup
-      }));
-
-      setChartData(points);
-      setSurgeResult(data.surgeResult);
-
-      // Track the latest point we already have so WebSocket doesn't duplicate it
-      if (points.length > 0) {
-        latestTimestampRef.current = Math.max(...points.map((p) => p.timestampMs));
-      } else {
-        latestTimestampRef.current = 0;
-      }
-    })
-    .catch(console.error)
-    .finally(() => setLoading(false));
-
-}, [selectedVMId, selectedMountId, timeRange]);
-
-
-
-// ── 2. WebSocket — appends ONLY new points that are after historical data ──────
-useEffect(() => {
-  const socket      = new SockJS("http://localhost:3117/ws");
-  const stompClient = new Client({
-    webSocketFactory: () => socket,
-    connectHeaders:   { Authorization: `Bearer ${token}` },
-
-    onConnect: () => {
-      setConnected(true);
-
-      stompClient.subscribe("/topic/metrics", (message) => {
-        const data: DiskMetrics = JSON.parse(message.body);
-        const incomingMs = data.date_time
-          ? new Date(data.date_time).getTime()
-          : Date.now();
-
-        // ✅ Only append if this point is NEWER than what we loaded from Redis
-        if (incomingMs > latestTimestampRef.current) {
-          latestTimestampRef.current = incomingMs;
-
-          setChartData((prev) => [...prev, {
-            rawTime:         new Date(incomingMs).toISOString(),
-            provisionedDisk: parseFloat(data.current_provisioned_disc || "0"),
-            diskUtilization: parsePercent(data.current_disc_utilization),
-            timestampMs:     incomingMs,
-          }]);
-          setMetrics(data);
+        if (data.vms.length > 0) {
+          const firstVm    = data.vms[0];
+          const firstMount = firstVm.mountPoints[0] ?? "";
+          setSelectedVMId(firstVm.vmName);
+          setSelectedMountId(firstMount);
+          // ↑ triggers metrics useEffect automatically
         }
-      });
+      })
+      .catch(console.error);
+  }, []); // runs exactly once on login
 
-      stompClient.subscribe("/topic/surge", (message) => {
-        setSurgeResult(JSON.parse(message.body));
-      });
-    },
+  // ── Load more VMs (pagination — "Load more VMs…" button) ─────────────────────
+  const loadMoreVms = () => {
+    const nextPage = page + 1;
+    authFetch(`http://localhost:3117/api/dashboard/vms?page=${nextPage}&size=20`)
+      .then((res) => res.json())
+      .then((data: VmListResponse) => {
+        setVmList((prev) => [...prev, ...data.vms]);
+        setHasMore(data.hasMore);
+        setPage(nextPage);
+      })
+      .catch(console.error);
+  };
 
-    onStompError: (frame) => {
-      setConnected(false);
-      const msg = frame.headers?.message ?? '';
-      if (msg.includes('401') || msg.includes('Unauthorized')) logout();
-    },
-    onDisconnect: () => setConnected(false),
-  });
+  // ── STEP 2: Fetch historical metrics from Redis whenever selection changes ────
+  useEffect(() => {
+    if (!selectedVMId || !selectedMountId) return;
+    setLoading(true);
+    setChartData([]);  // clear immediately so chart shows loading state
 
-  stompClient.activate();
-  return () => stompClient.deactivate();
-}, [token, logout])
+    authFetch(
+      `http://localhost:3117/api/dashboard/metrics` +
+      `?vmName=${selectedVMId}&mountPoint=${selectedMountId}&timeRange=${timeRange}`
+    )
+      .then((res) => res.json())
+      .then((data) => {
+        const points: ChartPoint[] = (data.historicalPoints ?? []).map((p: any) => ({
+          rawTime:         new Date(p.timestampMs).toISOString(),
+          provisionedDisk: p.totalCapacityGb,
+          diskUtilization: p.utilizationPct,
+          timestampMs:     p.timestampMs,
+        }));
+
+        setChartData(points);
+        setSurgeResult(data.surgeResult);
+
+        // Anchor point — WebSocket only appends newer than this
+        latestTimestampRef.current = points.length > 0
+          ? Math.max(...points.map((p) => p.timestampMs))
+          : 0;
+      })
+      .catch(console.error)
+      .finally(() => setLoading(false));
+
+  }, [selectedVMId, selectedMountId, timeRange]); // re-fires on any tab/VM/mount click
+
+  // ── STEP 3: WebSocket — appends live points on top of historical baseline ─────
+  useEffect(() => {
+    if (!token) return;
+
+    const socket      = new SockJS("http://localhost:3117/ws");
+    const stompClient = new Client({
+      webSocketFactory: () => socket,
+      connectHeaders:   { Authorization: `Bearer ${token}` },
+
+      onConnect: () => {
+        setConnected(true);
+
+        // Chart stream — only append points for the currently viewed VM + mount
+        stompClient.subscribe("/topic/metrics", (message) => {
+          const data: DiskMetrics = JSON.parse(message.body);
+
+          // Ignore metrics not for the selected VM + mount
+          if (data.vm_name !== selectedVMId || data.mount_point !== selectedMountId) return;
+
+          const incomingMs = data.date_time
+            ? new Date(data.date_time).getTime()
+            : Date.now();
+
+          // Only append if strictly newer than what Redis already gave us
+          if (incomingMs > latestTimestampRef.current) {
+            latestTimestampRef.current = incomingMs;
+            setMetrics(data);
+            setChartData((prev) => [...prev, {
+              rawTime:         new Date(incomingMs).toISOString(),
+              provisionedDisk: parseFloat(data.current_provisioned_disc || "0"),
+              diskUtilization: parsePercent(data.current_disc_utilization),
+              timestampMs:     incomingMs,
+            }]);
+          }
+        });
+
+        // Surge stream — fully independent of the chart
+        stompClient.subscribe("/topic/surge", (message) => {
+          setSurgeResult(JSON.parse(message.body));
+        });
+      },
+
+      onStompError: (frame) => {
+        setConnected(false);
+        const msg = frame.headers?.message ?? '';
+        if (msg.includes('401') || msg.includes('Unauthorized')) logout();
+      },
+      onDisconnect: () => setConnected(false),
+    });
+
+    stompClient.activate();
+    return () => { stompClient.deactivate(); };
+
+  }, [token, logout, selectedVMId, selectedMountId]); // re-subscribes when selection changes
+
+  // ── Sidebar handlers ──────────────────────────────────────────────────────────
+
+  const handleVmClick = (vm: VmSummary) => {
+    if (selectedVMId === vm.vmName) return;
+    setSelectedVMId(vm.vmName);
+    setSelectedMountId(vm.mountPoints[0] ?? ""); // auto-select first mount
+  };
+
+  const handleMountClick = (mountPoint: string) => {
+    if (selectedMountId === mountPoint) return;
+    setSelectedMountId(mountPoint);
+  };
+
+  // ── Derived chart formatting ───────────────────────────────────────────────────
 
   const tickFormatter      = buildTickFormatter(chartData.length);
   const tickInterval       = buildTickInterval(chartData.length);
@@ -193,55 +260,69 @@ useEffect(() => {
     diskUtilization: p.diskUtilization,
   }));
 
-  const selectedVM    = CLIENT_DATA.vms.find((v) => v.id === selectedVMId) ?? null;
-  const selectedMount = selectedVM?.mountPoints.find((m) => m.id === selectedMountId) ?? null;
+  // ── Render ────────────────────────────────────────────────────────────────────
 
   return (
     <div className="min-h-screen bg-background flex overflow-hidden">
 
-      {/* ── Sidebar ──────────────────────────────────────────────────────────── */}
+      {/* ── Sidebar ────────────────────────────────────────────────────────── */}
       <aside className={`flex-shrink-0 border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-all duration-300 overflow-hidden ${sidebarOpen ? "w-64" : "w-0"}`}>
         <div className="w-64 h-full flex flex-col">
+
           <div className="px-4 pt-5 pb-3 border-b border-sidebar-border">
             <p className="text-[10px] uppercase tracking-widest opacity-50 mb-0.5">Client</p>
-            <p className="font-semibold text-base">{CLIENT_DATA.name}</p>
+            <p className="font-semibold text-base">Acme Corp</p>
           </div>
 
           <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-0.5">
-            {CLIENT_DATA.vms.map((vm) => (
-              <div key={vm.id}>
+            {vmList.map((vm) => (
+              <div key={vm.vmName}>
+
+                {/* VM row */}
                 <button
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-left transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground ${selectedVMId === vm.id ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium" : ""}`}
-                  onClick={() => {
-                    if (selectedVMId === vm.id) { setSelectedVMId(""); setSelectedMountId(""); }
-                    else { setSelectedVMId(vm.id); setSelectedMountId(""); }
-                  }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-left transition-colors
+                    hover:bg-sidebar-accent hover:text-sidebar-accent-foreground
+                    ${selectedVMId === vm.vmName ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium" : ""}`}
+                  onClick={() => handleVmClick(vm)}
                 >
-                  <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: getSurgeColor(vm.surgeRate) }} />
-                  <span className="flex-1 truncate">{vm.name}</span>
-                  <span className="text-[10px] font-mono opacity-40">{vm.id.split("-").slice(-1)[0]}</span>
+                  <span className="flex-1 truncate">{vm.vmName}</span>
                 </button>
 
-                {selectedVMId === vm.id && (
+                {/* Mount points — only for selected VM */}
+                {selectedVMId === vm.vmName && (
                   <div className="ml-5 mt-0.5 space-y-0.5 pb-1">
                     {vm.mountPoints.map((mp) => (
-                      <button key={mp.id}
-                        className={`w-full flex items-center justify-between px-3 py-1.5 rounded-md text-xs transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground ${selectedMountId === mp.id ? "bg-sidebar-primary text-sidebar-primary-foreground" : "opacity-80"}`}
-                        onClick={() => setSelectedMountId(mp.id)}
+                      <button key={mp}
+                        className={`w-full flex items-center px-3 py-1.5 rounded-md text-xs transition-colors
+                          hover:bg-sidebar-accent hover:text-sidebar-accent-foreground
+                          ${selectedMountId === mp ? "bg-sidebar-primary text-sidebar-primary-foreground" : "opacity-80"}`}
+                        onClick={() => handleMountClick(mp)}
                       >
-                        <span className="font-mono">{mp.label}</span>
-                        <span className={`px-1.5 py-0.5 rounded text-white text-[10px] font-semibold ${getUtilBadgeClass(mp.utilization)}`}>{mp.utilization}%</span>
+                        <span className="font-mono">{mp}</span>
                       </button>
                     ))}
                   </div>
                 )}
               </div>
             ))}
+
+            {/* Pagination */}
+            {hasMore && (
+              <button onClick={loadMoreVms}
+                className="w-full px-3 py-2 text-xs text-muted-foreground hover:bg-sidebar-accent rounded-lg transition-colors">
+                Load more VMs…
+              </button>
+            )}
           </nav>
 
+          {/* Surge legend */}
           <div className="px-4 py-3 border-t border-sidebar-border text-[10px] space-y-1.5 opacity-70">
             <p className="uppercase tracking-widest font-semibold mb-1">Surge rate</p>
-            {[{ color: "#22c55e", label: "Healthy  < 60%" }, { color: "#f59e0b", label: "Warning  60–79%" }, { color: "#ef4444", label: "Critical ≥ 80%" }].map(({ color, label }) => (
+            {[
+              { color: "#22c55e", label: "Healthy  < 60%" },
+              { color: "#f59e0b", label: "Warning  60–79%" },
+              { color: "#ef4444", label: "Critical ≥ 80%" },
+            ].map(({ color, label }) => (
               <div key={label} className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />{label}
               </div>
@@ -273,14 +354,18 @@ useEffect(() => {
           </button>
         </div>
 
-        {/* Connection status */}
+        {/* Connection + data status */}
         <div className="flex items-center gap-4 text-sm font-medium">
           <span>{connected ? "🟢 Live — receiving data" : "🟡 Waiting for backend…"}</span>
-          {chartData.length > 0 && <span className="text-muted-foreground">{chartData.length.toLocaleString()} data points</span>}
-          {loading && <span className="text-muted-foreground animate-pulse">Loading history…</span>}
+          {chartData.length > 0 && (
+            <span className="text-muted-foreground">{chartData.length.toLocaleString()} data points</span>
+          )}
+          {loading && (
+            <span className="text-muted-foreground animate-pulse">Loading history…</span>
+          )}
         </div>
 
-        {/* ── Time range tag bar ────────────────────────────────────────────── */}
+        {/* Time range tag bar */}
         <div className="flex flex-wrap gap-2">
           {(Object.keys(TIME_RANGE_LABELS) as TimeRange[]).map((range) => (
             <button
@@ -296,7 +381,7 @@ useEffect(() => {
           ))}
         </div>
 
-        {/* ── Surge card (real-time, independent of chart) ──────────────────── */}
+        {/* Surge card */}
         {surgeResult && (
           <Card className="border-l-4" style={{ borderLeftColor: SURGE_COLOR[surgeResult.severity] }}>
             <CardContent className="pt-5 flex flex-wrap gap-8 items-center">
@@ -332,7 +417,7 @@ useEffect(() => {
           </Card>
         )}
 
-        {/* ── Chart ────────────────────────────────────────────────────────── */}
+        {/* Chart */}
         <Card>
           <CardHeader>
             <div className="flex flex-wrap justify-between items-center gap-4">
@@ -340,14 +425,12 @@ useEffect(() => {
               <div className="flex items-center gap-6 text-sm border rounded-lg px-4 py-2">
                 <div>
                   <p className="text-muted-foreground text-xs">Virtual Machine</p>
-                  <p className="font-medium">{selectedVM?.name || metrics?.vm_name || "prod-vm-01"}</p>
+                  <p className="font-medium">{selectedVMId || metrics?.vm_name || "—"}</p>
                 </div>
                 <div className="w-px h-8 bg-border" />
                 <div>
                   <p className="text-muted-foreground text-xs">Mount Point</p>
-                  <p className="font-medium font-mono">
-                    {selectedMount ? `${selectedMount.label} (${selectedMount.id}:)` : metrics?.mount_point || "/dev/sda1"}
-                  </p>
+                  <p className="font-medium font-mono">{selectedMountId || metrics?.mount_point || "—"}</p>
                 </div>
               </div>
             </div>
@@ -370,7 +453,7 @@ useEffect(() => {
           </CardContent>
         </Card>
 
-        {/* ── Metric cards ─────────────────────────────────────────────────── */}
+        {/* Metric cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <Card>
             <CardHeader><CardTitle className="text-sm font-medium text-muted-foreground">Current Provisioned Disk</CardTitle></CardHeader>
@@ -391,9 +474,33 @@ useEffect(() => {
   );
 }
 
-// ─── Root — auth gate ─────────────────────────────────────────────────────────
+// ─── Root — auth + onboarding gate ───────────────────────────────────────────
+
+function FullScreenSpinner() {
+  return (
+    <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+    </div>
+  );
+}
 
 export default function App() {
-  const { isAuthenticated } = useAuth();
-  return isAuthenticated ? <Dashboard /> : <LoginPage />;
+  const { isAuthenticated, authFetch } = useAuth();
+  const [hasVms,   setHasVms]   = useState<boolean | null>(null);
+  const [checking, setChecking] = useState(true);
+
+  useEffect(() => {
+    if (!isAuthenticated) { setChecking(false); return; }
+
+    authFetch(`http://localhost:3117/api/dashboard/vms?page=0&size=1`)
+      .then((res) => res.json())
+      .then((data) => setHasVms(data.totalVms > 0))
+      .catch(() => setHasVms(false))
+      .finally(() => setChecking(false));
+  }, [isAuthenticated]);
+
+  if (!isAuthenticated) return <LoginPage />;
+  if (checking)         return <FullScreenSpinner />;
+  if (!hasVms)          return <OnboardingPage onComplete={() => setHasVms(true)} />;
+  return <Dashboard />;
 }

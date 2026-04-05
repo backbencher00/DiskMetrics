@@ -1,0 +1,258 @@
+
+<style>
+  .flow-wrap { padding: 1.5rem 0; font-size: 13px; }
+  .section-label { font-size: 11px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--color-text-tertiary); margin: 0 0 10px; }
+  .row { display: flex; align-items: flex-start; gap: 0; }
+  .box { background: var(--color-background-primary); border: 0.5px solid var(--color-border-secondary); border-radius: 8px; padding: 10px 14px; min-width: 120px; }
+  .box .title { font-weight: 500; font-size: 13px; color: var(--color-text-primary); }
+  .box .sub { font-size: 11px; color: var(--color-text-tertiary); margin-top: 3px; line-height: 1.4; }
+  .box.blue  { background: #E6F1FB; border-color: #85B7EB; }
+  .box.blue .title { color: #0C447C; }
+  .box.blue .sub   { color: #185FA5; }
+  .box.teal  { background: #E1F5EE; border-color: #5DCAA5; }
+  .box.teal .title { color: #085041; }
+  .box.teal .sub   { color: #0F6E56; }
+  .box.amber { background: #FAEEDA; border-color: #EF9F27; }
+  .box.amber .title { color: #633806; }
+  .box.amber .sub   { color: #854F0B; }
+  .box.red   { background: #FCEBEB; border-color: #F09595; }
+  .box.red .title { color: #791F1F; }
+  .box.red .sub   { color: #A32D2D; }
+  .box.purple{ background: #EEEDFE; border-color: #AFA9EC; }
+  .box.purple .title { color: #26215C; }
+  .box.purple .sub   { color: #3C3489; }
+  .box.gray  { background: var(--color-background-secondary); border-color: var(--color-border-tertiary); }
+  .box.gray .title { color: var(--color-text-primary); }
+  .box.gray .sub   { color: var(--color-text-secondary); }
+  .arrow-h { display: flex; align-items: center; padding: 0 6px; color: var(--color-text-tertiary); font-size: 16px; align-self: center; }
+  .arrow-v { text-align: center; color: var(--color-text-tertiary); font-size: 14px; line-height: 1; margin: 4px 0; }
+  .col { display: flex; flex-direction: column; align-items: center; }
+  .branch { display: flex; gap: 8px; align-items: flex-start; }
+  .badge { display: inline-block; font-size: 10px; font-weight: 500; padding: 2px 6px; border-radius: 4px; margin-bottom: 4px; }
+  .badge.blue   { background: #B5D4F4; color: #0C447C; }
+  .badge.teal   { background: #9FE1CB; color: #085041; }
+  .badge.amber  { background: #FAC775; color: #633806; }
+  .badge.purple { background: #CECBF6; color: #26215C; }
+  .badge.red    { background: #F7C1C1; color: #791F1F; }
+  .badge.gray   { background: var(--color-background-tertiary); color: var(--color-text-secondary); }
+  .divider { border: none; border-top: 0.5px solid var(--color-border-tertiary); margin: 20px 0; }
+  .endpoint { font-size: 11px; font-family: monospace; color: var(--color-text-secondary); background: var(--color-background-secondary); border: 0.5px solid var(--color-border-tertiary); border-radius: 4px; padding: 2px 6px; margin-top: 3px; display: block; }
+  .method { font-size: 10px; font-weight: 500; padding: 1px 5px; border-radius: 3px; margin-right: 4px; }
+  .get  { background: #C0DD97; color: #173404; }
+  .post { background: #B5D4F4; color: #042C53; }
+  .ws   { background: #CECBF6; color: #26215C; }
+</style>
+
+<div class="flow-wrap">
+
+  <!-- ── LOGIN GATE ───────────────────────────────────────────── -->
+  <p class="section-label">1 · Login gate</p>
+  <div class="row">
+    <div class="col">
+      <div class="box blue">
+        <div class="title">User logs in</div>
+        <div class="sub">POST /auth/login</div>
+      </div>
+    </div>
+    <div class="arrow-h">→</div>
+    <div class="col">
+      <div class="box teal">
+        <div class="title">Check VMs</div>
+        <div class="sub"><span class="method get">GET</span>/api/dashboard/vms?size=1</div>
+      </div>
+    </div>
+    <div class="arrow-h">→</div>
+    <div class="col" style="gap:6px">
+      <div class="branch">
+        <div class="col">
+          <div class="badge teal">totalVms &gt; 0</div>
+          <div class="box teal"><div class="title">Dashboard</div><div class="sub">Existing user</div></div>
+        </div>
+        <div style="width:24px"></div>
+        <div class="col">
+          <div class="badge amber">totalVms = 0</div>
+          <div class="box amber"><div class="title">Onboarding</div><div class="sub">New user</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <hr class="divider">
+
+  <!-- ── ONBOARDING FLOW ──────────────────────────────────────── -->
+  <p class="section-label">2 · Onboarding (new user only)</p>
+  <div class="row" style="flex-wrap:wrap; gap:4px; align-items:center">
+
+    <div class="col">
+      <div class="badge gray">Step 1</div>
+      <div class="box gray"><div class="title">Pick provider</div><div class="sub">Azure / AWS / GCP</div></div>
+    </div>
+    <div class="arrow-h">→</div>
+
+    <div class="col">
+      <div class="badge gray">Step 2</div>
+      <div class="box gray"><div class="title">Enter credentials</div><div class="sub">tenantId, clientId…</div></div>
+    </div>
+    <div class="arrow-h">→</div>
+
+    <div class="col">
+      <div class="badge blue">POST</div>
+      <div class="box blue"><div class="title">Discover VMs</div><span class="endpoint">/api/onboarding/discover</span></div>
+    </div>
+    <div class="arrow-h">→</div>
+
+    <div class="col">
+      <div class="badge gray">Step 3</div>
+      <div class="box gray"><div class="title">Select VMs</div><div class="sub">checkbox + mount points</div></div>
+    </div>
+    <div class="arrow-h">→</div>
+
+    <div class="col" style="gap:6px">
+      <div class="branch">
+        <div class="col">
+          <div class="badge blue">POST</div>
+          <div class="box blue"><div class="title">Onboard all</div><span class="endpoint">/onboarding/onboard-all</span></div>
+          <div class="arrow-v">↓</div>
+          <div class="box blue"><div class="title">Poll status</div><span class="endpoint"><span class="method get">GET</span>/onboarding/status</span></div>
+        </div>
+        <div style="width:12px;align-self:center;color:var(--color-text-tertiary);font-size:11px;text-align:center">or</div>
+        <div class="col">
+          <div class="badge purple">POST</div>
+          <div class="box purple"><div class="title">Single VM</div><span class="endpoint">/onboarding/onboard-vm</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="arrow-h">→</div>
+    <div class="col">
+      <div class="badge teal">DONE</div>
+      <div class="box teal"><div class="title">→ Dashboard</div><div class="sub">onComplete() fires</div></div>
+    </div>
+  </div>
+
+  <hr class="divider">
+
+  <!-- ── DASHBOARD LOAD ───────────────────────────────────────── -->
+  <p class="section-label">3 · Dashboard — on login</p>
+  <div class="row" style="align-items:flex-start; gap:4px; flex-wrap:wrap">
+    <div class="col">
+      <div class="badge blue">GET</div>
+      <div class="box blue" style="min-width:140px">
+        <div class="title">Step 1 — VMs</div>
+        <span class="endpoint">/api/dashboard/vms<br>?page=0&amp;size=20</span>
+        <div class="sub" style="margin-top:6px">↳ auto-select vms[0]<br>↳ auto-select mountPoints[0]</div>
+      </div>
+    </div>
+    <div class="arrow-h" style="padding-top:28px">→</div>
+    <div class="col">
+      <div class="badge blue">GET</div>
+      <div class="box blue" style="min-width:160px">
+        <div class="title">Step 2 — Metrics</div>
+        <span class="endpoint">/api/dashboard/metrics<br>?vmName=X&amp;mountPoint=Y<br>&amp;timeRange=LAST_8_HOUR</span>
+        <div class="sub" style="margin-top:6px">↳ historicalPoints[ ] → chart<br>↳ surgeResult → surge card<br>↳ latestTimestampRef = last ts</div>
+      </div>
+    </div>
+    <div class="arrow-h" style="padding-top:28px">→</div>
+    <div class="col">
+      <div class="badge purple">WS</div>
+      <div class="box purple" style="min-width:160px">
+        <div class="title">Step 3 — WebSocket</div>
+        <span class="endpoint">ws://localhost:3117/ws</span>
+        <div class="sub" style="margin-top:6px">/topic/metrics → chart append<br>/topic/surge → surge card<br>filter: vm + mount match only<br>dedup: ts &gt; latestTimestampRef</div>
+      </div>
+    </div>
+  </div>
+
+  <hr class="divider">
+
+  <!-- ── USER INTERACTION ─────────────────────────────────────── -->
+  <p class="section-label">4 · User interactions (re-fetch triggers)</p>
+  <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px">
+
+    <div class="col" style="align-items:flex-start">
+      <div class="badge amber">click VM</div>
+      <div class="box amber" style="width:100%">
+        <div class="title">Select VM</div>
+        <div class="sub">selectedVMId = vm<br>selectedMountId = mounts[0]<br>→ clears chart<br>→ triggers metrics fetch</div>
+      </div>
+    </div>
+
+    <div class="col" style="align-items:flex-start">
+      <div class="badge amber">click mount</div>
+      <div class="box amber" style="width:100%">
+        <div class="title">Select mount point</div>
+        <div class="sub">selectedMountId = mp<br>→ clears chart<br>→ triggers metrics fetch</div>
+      </div>
+    </div>
+
+    <div class="col" style="align-items:flex-start">
+      <div class="badge amber">click tag</div>
+      <div class="box amber" style="width:100%">
+        <div class="title">Change time range</div>
+        <div class="sub">LAST_8_HOUR (default)<br>→ LAST_12 / 24 / 48H<br>→ 7D / 30D / 3M / 6M<br>→ triggers metrics fetch</div>
+      </div>
+    </div>
+
+  </div>
+
+  <hr class="divider">
+
+  <!-- ── BACKEND REDIS ─────────────────────────────────────────── -->
+  <p class="section-label">5 · Backend — data pipeline</p>
+  <div class="row" style="gap:4px; flex-wrap:wrap; align-items:flex-start">
+
+    <div class="col">
+      <div class="badge red">POST</div>
+      <div class="box red" style="min-width:120px">
+        <div class="title">VM agent</div>
+        <span class="endpoint">/metrics</span>
+        <div class="sub" style="margin-top:4px">VmNodeMetrics payload</div>
+      </div>
+    </div>
+    <div class="arrow-h" style="padding-top:28px">→</div>
+
+    <div class="col">
+      <div class="box gray" style="min-width:130px">
+        <div class="title">MetricAgent</div>
+        <div class="sub">registerIfAbsent()<br>save() to Redis<br>broadcastSurge()</div>
+      </div>
+    </div>
+    <div class="arrow-h" style="padding-top:28px">→</div>
+
+    <div class="col" style="gap:6px">
+      <div class="box teal" style="min-width:140px">
+        <div class="title">Redis ZSet</div>
+        <div class="sub">key: metrics:{vm}:{mp}<br>score: timestampMs<br>TTL: 180 days</div>
+      </div>
+      <div class="box teal" style="min-width:140px">
+        <div class="title">VM Registry</div>
+        <div class="sub">key: client:{id}:vm-registry<br>NX — first-seen order</div>
+      </div>
+    </div>
+    <div class="arrow-h" style="padding-top:28px">→</div>
+
+    <div class="col" style="gap:6px">
+      <div class="box purple" style="min-width:130px">
+        <div class="title">/topic/metrics</div>
+        <div class="sub">raw metric broadcast<br>→ chart appends</div>
+      </div>
+      <div class="box purple" style="min-width:130px">
+        <div class="title">/topic/surge</div>
+        <div class="sub">SurgeResult broadcast<br>independent of chart</div>
+      </div>
+    </div>
+  </div>
+
+  <hr class="divider">
+
+  <!-- ── SURGE SEVERITY ────────────────────────────────────────── -->
+  <p class="section-label">6 · Surge severity levels</p>
+  <div style="display:flex; gap:6px; flex-wrap:wrap">
+    <div class="box gray"><div class="badge gray">STABLE</div><div class="sub">0 GB/min</div></div>
+    <div class="box teal"><div class="badge teal">LOW</div><div class="sub">0–0.5% /min</div></div>
+    <div class="box amber"><div class="badge amber">MEDIUM</div><div class="sub">0.5–2% /min</div></div>
+    <div class="box" style="background:#FAEEDA;border-color:#EF9F27"><div class="badge" style="background:#FAC775;color:#633806">HIGH</div><div class="sub">2–5% /min<br>or util ≥ 75%</div></div>
+    <div class="box red"><div class="badge red">CRITICAL</div><div class="sub">5%+ /min<br>or util ≥ 90%</div></div>
+    <div class="box blue"><div class="badge blue">RECOVERING</div><div class="sub">negative rate</div></div>
+  </div>
+
+</div>
