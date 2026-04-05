@@ -1,12 +1,10 @@
-// UI Reference: see /docs/dashboard-preview.html for visual mockup
 import { useState, useEffect } from 'react';
 import SockJS from "sockjs-client";
 import { Client } from "@stomp/stompjs";
 import { Card, CardContent, CardHeader, CardTitle } from './components/ui/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs';
 import { DiskChart } from './components/DiskChart';
 
-type TimePeriod = "minutes" | "hours" | "days" | "months";
+type TimePeriod = "1H" | "3H" | "12H" | "1D" | "3D" | "1W" | "Custom";
 
 type DiskMetrics = {
   current_disc_utilization?: string;
@@ -78,39 +76,39 @@ const buildTickFormatter =
     const d = new Date(rawTime);
     if (isNaN(d.getTime())) return rawTime;
     switch (period) {
-      case "minutes":
-        if (totalPoints <= 60)  return d.toLocaleTimeString();
-        if (totalPoints <= 300) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-        return d.toLocaleTimeString([], { hour: "2-digit" }) + ":00";
-      case "hours":
+      case "1H":
+      case "3H":
         return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      case "days":
+      case "12H":
+        return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      case "1D":
+      case "3D":
         return d.toLocaleDateString([], { month: "short", day: "numeric" });
-      case "months":
-        return d.toLocaleDateString([], { month: "short", year: "numeric" });
+      case "1W":
+        return d.toLocaleDateString([], { month: "short", day: "numeric" });
       default:
         return rawTime;
     }
   };
 
 const buildTickInterval = (totalPoints: number): number => {
-  if (totalPoints <= 20)  return 0;
-  if (totalPoints <= 60)  return Math.ceil(totalPoints / 10);
+  if (totalPoints <= 20) return 0;
+  if (totalPoints <= 60) return Math.ceil(totalPoints / 10);
   if (totalPoints <= 300) return Math.ceil(totalPoints / 8);
   return Math.ceil(totalPoints / 6);
 };
 
 export default function App() {
-  const [timePeriod,       setTimePeriod]       = useState<TimePeriod>("minutes");
-  const [chartData,        setChartData]        = useState<ChartPoint[]>([]);
-  const [metrics,          setMetrics]          = useState<DiskMetrics | null>(null);
-  const [connected,        setConnected]        = useState(false);
-  const [sidebarOpen,      setSidebarOpen]      = useState(false);
-  const [selectedVMId,     setSelectedVMId]     = useState<string | null>(null);
-  const [selectedMountId,  setSelectedMountId]  = useState<string | null>(null);
+  const [timePeriod, setTimePeriod] = useState<TimePeriod>("3D");
+  const [chartData, setChartData] = useState<ChartPoint[]>([]);
+  const [metrics, setMetrics] = useState<DiskMetrics | null>(null);
+  const [connected, setConnected] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [selectedVMId, setSelectedVMId] = useState<string | null>(null);
+  const [selectedMountId, setSelectedMountId] = useState<string | null>(null);
 
   useEffect(() => {
-    const socket      = new SockJS("http://localhost:3117/ws");
+    const socket = new SockJS("http://localhost:3117/ws");
     const stompClient = new Client({
       webSocketFactory: () => socket,
       onConnect: () => {
@@ -119,11 +117,11 @@ export default function App() {
           const data: DiskMetrics = JSON.parse(message.body);
           setMetrics(data);
           const newPoint: ChartPoint = {
-            rawTime:         data.date_time || new Date().toISOString(),
+            rawTime: data.date_time || new Date().toISOString(),
             provisionedDisk: parseFloat(data.current_provisioned_disc || "0"),
             diskUtilization: parsePercent(data.current_disc_utilization),
           };
-          setChartData((prev) => [...prev, newPoint]); // ✅ no slice — infinite
+          setChartData((prev) => [...prev, newPoint]);
         });
       },
       onDisconnect: () => setConnected(false),
@@ -133,18 +131,18 @@ export default function App() {
     return () => stompClient.deactivate();
   }, []);
 
-  const tickFormatter      = buildTickFormatter(timePeriod, chartData.length);
-  const tickInterval       = buildTickInterval(chartData.length);
+  const tickFormatter = buildTickFormatter(timePeriod, chartData.length);
+  const tickInterval = buildTickInterval(chartData.length);
   const formattedChartData = chartData.map((p) => ({
-    time:            p.rawTime,
+    time: p.rawTime,
     provisionedDisk: p.provisionedDisk,
     diskUtilization: p.diskUtilization,
   }));
 
-  const selectedVM    = CLIENT_DATA.vms.find((v) => v.id === selectedVMId)            ?? null;
+  const selectedVM = CLIENT_DATA.vms.find((v) => v.id === selectedVMId) ?? null;
   const selectedMount = selectedVM?.mountPoints.find((m) => m.id === selectedMountId) ?? null;
 
-  const displayVM    = selectedVM?.name  || metrics?.vm_name    || "prod-vm-01";
+  const displayVM = selectedVM?.name || metrics?.vm_name || "prod-vm-01";
   const displayMount = selectedMount
     ? `${selectedMount.label} (${selectedMount.id}:)`
     : metrics?.mount_point || "/dev/sda1";
@@ -152,7 +150,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-background flex overflow-hidden">
 
-      {/* ── Sidebar — uses --sidebar* tokens from globals.css ──────────────── */}
+      {/* Sidebar */}
       <aside
         className={`
           flex-shrink-0 border-r border-sidebar-border
@@ -162,14 +160,10 @@ export default function App() {
         `}
       >
         <div className="w-64 h-full flex flex-col">
-
-          {/* Client header */}
           <div className="px-4 pt-5 pb-3 border-b border-sidebar-border">
             <p className="text-[10px] uppercase tracking-widest opacity-50 mb-0.5">Client</p>
             <p className="font-semibold text-base">{CLIENT_DATA.name}</p>
           </div>
-
-          {/* VM list */}
           <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-0.5">
             {CLIENT_DATA.vms.map((vm) => (
               <div key={vm.id}>
@@ -178,27 +172,17 @@ export default function App() {
                     w-full flex items-center gap-2.5 px-3 py-2 rounded-lg
                     text-sm text-left transition-colors
                     hover:bg-sidebar-accent hover:text-sidebar-accent-foreground
-                    ${selectedVMId === vm.id
-                      ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
-                      : ""}
+                    ${selectedVMId === vm.id ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium" : ""}
                   `}
                   onClick={() => {
                     if (selectedVMId === vm.id) { setSelectedVMId(null); setSelectedMountId(null); }
                     else { setSelectedVMId(vm.id); setSelectedMountId(null); }
                   }}
                 >
-                  {/* Surge-rate status dot */}
-                  <span
-                    className="w-2.5 h-2.5 rounded-full flex-shrink-0"
-                    style={{ backgroundColor: getSurgeColor(vm.surgeRate) }}
-                  />
+                  <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: getSurgeColor(vm.surgeRate) }} />
                   <span className="flex-1 truncate">{vm.name}</span>
-                  <span className="text-[10px] font-mono opacity-40">
-                    {vm.id.split("-").slice(-1)[0]}
-                  </span>
+                  <span className="text-[10px] font-mono opacity-40">{vm.id.split("-").slice(-1)[0]}</span>
                 </button>
-
-                {/* Mount-point list */}
                 {selectedVMId === vm.id && (
                   <div className="ml-5 mt-0.5 space-y-0.5 pb-1">
                     {vm.mountPoints.map((mp) => (
@@ -208,9 +192,7 @@ export default function App() {
                           w-full flex items-center justify-between
                           px-3 py-1.5 rounded-md text-xs transition-colors
                           hover:bg-sidebar-accent hover:text-sidebar-accent-foreground
-                          ${selectedMountId === mp.id
-                            ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                            : "opacity-80"}
+                          ${selectedMountId === mp.id ? "bg-sidebar-primary text-sidebar-primary-foreground" : "opacity-80"}
                         `}
                         onClick={() => setSelectedMountId(mp.id)}
                       >
@@ -225,13 +207,11 @@ export default function App() {
               </div>
             ))}
           </nav>
-
-          {/* Legend */}
           <div className="px-4 py-3 border-t border-sidebar-border text-[10px] space-y-1.5 opacity-70">
             <p className="uppercase tracking-widest font-semibold mb-1">Surge rate</p>
             {[
               { color: "#22c55e", label: "Healthy  < 60%" },
-              { color: "#f59e0b", label: "Warning  60–79%" },
+              { color: "#f59e0b", label: "Warning  60-79%" },
               { color: "#ef4444", label: "Critical ≥ 80%" },
             ].map(({ color, label }) => (
               <div key={label} className="flex items-center gap-2">
@@ -243,14 +223,14 @@ export default function App() {
         </div>
       </aside>
 
-      {/* ── Main content ──────────────────────────────────────────────────── */}
+      {/* Main content */}
       <div className="flex-1 min-w-0 p-8 space-y-8 overflow-y-auto">
 
         {/* Header + hamburger */}
         <div className="flex items-start gap-4">
           <button
             onClick={() => setSidebarOpen((o) => !o)}
-            aria-label="Toggle client sidebar"
+            aria-label="Toggle sidebar"
             className="mt-1 flex flex-col gap-[5px] p-2 rounded-md hover:bg-muted transition-colors flex-shrink-0"
           >
             <span className="w-5 h-[2px] bg-foreground rounded block" />
@@ -271,52 +251,58 @@ export default function App() {
           )}
         </div>
 
-        {/* Tabs */}
-        <Tabs value={timePeriod} onValueChange={(v) => setTimePeriod(v as TimePeriod)}>
-          <TabsList>
-            <TabsTrigger value="minutes">Minutes</TabsTrigger>
-            <TabsTrigger value="hours">Hours</TabsTrigger>
-            <TabsTrigger value="days">Days</TabsTrigger>
-            <TabsTrigger value="months">Months</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value={timePeriod} className="space-y-6">
-            <Card>
-              <CardHeader>
-                <div className="flex flex-wrap justify-between items-center gap-4">
-                  <CardTitle>Disk Allocation vs Time</CardTitle>
-                  <div className="flex items-center gap-6 text-sm border rounded-lg px-4 py-2">
-                    <div>
-                      <p className="text-muted-foreground text-xs">Virtual Machine</p>
-                      <p className="font-medium">{displayVM}</p>
-                    </div>
-                    <div className="w-px h-8 bg-border" />
-                    <div>
-                      <p className="text-muted-foreground text-xs">Mount Point</p>
-                      <p className="font-medium font-mono">{displayMount}</p>
-                    </div>
-                  </div>
+        {/* Chart Card */}
+        <Card>
+          <CardHeader>
+            <div className="flex flex-wrap justify-between items-center gap-4">
+              <CardTitle>Disk Overview</CardTitle>
+              <div className="flex items-center gap-6 text-sm border rounded-lg px-4 py-2">
+                <div>
+                  <p className="text-muted-foreground text-xs">Virtual Machine</p>
+                  <p className="font-medium">{displayVM}</p>
                 </div>
-              </CardHeader>
-              <CardContent>
-                {chartData.length === 0 ? (
-                  <div className="h-[400px] flex items-center justify-center text-muted-foreground">
-                    Waiting for data from backend…
-                  </div>
-                ) : (
-                  <div className="h-[400px]">
-                    <DiskChart
-                      data={formattedChartData}
-                      title="Current Disk Allocation"
-                      tickFormatter={tickFormatter}
-                      tickInterval={tickInterval}
-                    />
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
+                <div className="w-px h-8 bg-border" />
+                <div>
+                  <p className="text-muted-foreground text-xs">Mount Point</p>
+                  <p className="font-medium font-mono">{displayMount}</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Time range buttons */}
+            <div className="flex gap-2 flex-wrap mt-3">
+              {(["1H","3H","12H","1D","3D","1W","Custom"] as TimePeriod[]).map((p) => (
+                <button
+                  key={p}
+                  onClick={() => setTimePeriod(p)}
+                  className={`px-4 py-1.5 rounded-md text-sm font-medium border transition-colors
+                    ${timePeriod === p
+                      ? "bg-yellow-400 text-black border-yellow-400"
+                      : "bg-transparent border-border hover:bg-muted"}`}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+          </CardHeader>
+
+          <CardContent>
+            {chartData.length === 0 ? (
+              <div className="h-[400px] flex items-center justify-center text-muted-foreground">
+                Waiting for data from backend…
+              </div>
+            ) : (
+              <div className="h-[400px]">
+                <DiskChart
+                  data={formattedChartData}
+                  title=""
+                  tickFormatter={tickFormatter}
+                  tickInterval={tickInterval}
+                />
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
         {/* Stat cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
