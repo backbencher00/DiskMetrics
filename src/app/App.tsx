@@ -195,7 +195,8 @@ function Dashboard() {
         setConnected(true);
 
         // Chart stream — only append points for the currently viewed VM + mount
-        stompClient.subscribe("/topic/metrics", (message) => {
+        const metricsTopic = `/topic/metrics/${localStorage.getItem("clientId")}/${selectedVMId}/${selectedMountId}`;
+        stompClient.subscribe(metricsTopic, (message) => {
           const data: DiskMetrics = JSON.parse(message.body);
 
           // Ignore metrics not for the selected VM + mount
@@ -219,7 +220,9 @@ function Dashboard() {
         });
 
         // Surge stream — fully independent of the chart
-        stompClient.subscribe("/topic/surge", (message) => {
+        const surgeTopic = `/topic/surge/${localStorage.getItem("clientId")}/${selectedVMId}`;
+
+        stompClient.subscribe(surgeTopic, (message) => {
           setSurgeResult(JSON.parse(message.body));
         });
       },
@@ -271,7 +274,7 @@ function Dashboard() {
 
           <div className="px-4 pt-5 pb-3 border-b border-sidebar-border">
             <p className="text-[10px] uppercase tracking-widest opacity-50 mb-0.5">Client</p>
-            <p className="font-semibold text-base">Acme Corp</p>
+            <p className="font-semibold text-base">{localStorage.getItem("clientId")}</p>
           </div>
 
           <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-0.5">

@@ -46,8 +46,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error(body?.message || 'Invalid username or password');
     }
 
-    const { token: jwt } = await res.json();
-    localStorage.setItem(TOKEN_KEY, jwt);
+    // ✅ FIX STARTS HERE
+      const data = await res.json();
+      localStorage.setItem(TOKEN_KEY, data.token);
+      localStorage.setItem("username", data.username);
+      localStorage.setItem("clientId", data.clientId);
+      setToken(data.token);
     setToken(jwt);
   }, []);
 
