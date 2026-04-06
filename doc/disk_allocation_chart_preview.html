@@ -1,0 +1,185 @@
+
+<style>
+  .card { background: var(--color-background-primary); border: 0.5px solid var(--color-border-tertiary); border-radius: 12px; padding: 1.25rem; }
+  .surge-card { border-left: 4px solid #f59e0b; border-radius: 0 12px 12px 0; }
+  .label { font-size: 11px; color: var(--color-text-tertiary); text-transform: uppercase; letter-spacing: .06em; }
+  .value { font-size: 22px; font-weight: 500; color: var(--color-text-primary); margin-top: 2px; }
+  .badge { display:inline-block; padding: 3px 10px; border-radius: 6px; font-size: 11px; font-weight: 500; background: #faeeda; color: #633806; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .ctrl-row { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--color-text-secondary); }
+  .tag { padding: 5px 12px; border-radius: 20px; font-size: 12px; font-weight: 500; border: 0.5px solid var(--color-border-secondary); cursor: pointer; background: transparent; color: var(--color-text-secondary); }
+  .tag.active { background: #030213; color: #fff; border-color: #030213; }
+</style>
+
+<div style="display:flex; flex-direction:column; gap:16px; padding:8px 0">
+
+  <div class="card surge-card" style="display:flex; flex-wrap:wrap; gap:32px; align-items:center">
+    <div><div class="label">Surge Rate</div><div class="value">+1.747 GB/min</div></div>
+    <div><div class="label">% / min</div><div class="value">0.65%</div></div>
+    <div><div class="label">Severity</div><div style="margin-top:4px"><span class="badge">MEDIUM</span></div></div>
+    <div><div class="label">Disk Full In</div><div class="value">1.7 hrs</div></div>
+  </div>
+
+  <div style="display:flex; gap:8px; flex-wrap:wrap">
+    <button class="tag active" onclick="setRange(this,8)">8 Hours</button>
+    <button class="tag" onclick="setRange(this,12)">12 Hours</button>
+    <button class="tag" onclick="setRange(this,24)">24 Hours</button>
+    <button class="tag" onclick="setRange(this,48)">48 Hours</button>
+    <button class="tag" onclick="setRange(this,168)">7 Days</button>
+  </div>
+
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px; margin-bottom:16px">
+      <span style="font-size:15px; font-weight:500; color:var(--color-text-primary)">Disk Allocation vs Time</span>
+      <div style="display:flex; gap:16px; font-size:13px; border:0.5px solid var(--color-border-tertiary); border-radius:8px; padding:8px 14px">
+        <div><div class="label">Virtual Machine</div><div style="font-weight:500;color:var(--color-text-primary)">lvm-lab</div></div>
+        <div style="width:0.5px; background:var(--color-border-tertiary)"></div>
+        <div><div class="label">Mount Point</div><div style="font-weight:500;font-family:monospace;color:var(--color-text-primary)">/mnt/lvm-lab</div></div>
+      </div>
+    </div>
+
+    <div style="display:flex; gap:16px; margin-bottom:12px; font-size:12px; color:var(--color-text-secondary)">
+      <span style="display:flex;align-items:center;gap:5px"><span class="legend-dot" style="background:#8B5CF6"></span>Provisioned Disk</span>
+      <span style="display:flex;align-items:center;gap:5px"><span class="legend-dot" style="background:#49BEFF"></span>Used Disk</span>
+    </div>
+
+    <div style="position:relative; width:100%; height:340px">
+      <canvas id="diskChart"></canvas>
+    </div>
+  </div>
+
+  <div style="display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px">
+    <div class="card"><div class="label">Current Provisioned Disk</div><div class="value" id="prov">280G</div></div>
+    <div class="card"><div class="label">Current Utilisation</div><div class="value" id="util">24%</div></div>
+    <div class="card"><div class="label">Available Storage</div><div class="value" id="avail">213G</div></div>
+  </div>
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+let chart;
+
+function genData(hours) {
+  const now = Date.now();
+  const pts = Math.min(hours * 4, 200);
+  const interval = (hours * 3600000) / pts;
+  const labels = [], provisioned = [], used = [];
+  let baseUsed = 55, baseProv = 280;
+
+  for (let i = 0; i < pts; i++) {
+    const t = new Date(now - (pts - i) * interval);
+    const hh = t.getHours().toString().padStart(2,'0');
+    const mm = t.getMinutes().toString().padStart(2,'0');
+    labels.push(hours <= 24 ? `${hh}:${mm}` : t.toLocaleDateString([], {month:'short',day:'numeric'}));
+
+    baseProv += (Math.random() - 0.1) * 0.3;
+    baseProv = Math.max(270, Math.min(290, baseProv));
+    baseUsed += (Math.random() * 1.2);
+    baseUsed = Math.min(baseUsed, baseProv * 0.95);
+
+    provisioned.push(parseFloat(baseProv.toFixed(1)));
+    used.push(parseFloat(((baseUsed / 100) * baseProv).toFixed(1)));
+  }
+  return { labels, provisioned, used };
+}
+
+function buildChart(hours) {
+  const { labels, provisioned, used } = genData(hours);
+  const isDark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
+  const tickColor = isDark ? '#888' : '#666';
+
+  if (chart) chart.destroy();
+
+  const ctx = document.getElementById('diskChart').getContext('2d');
+
+  const usedGradient = ctx.createLinearGradient(0, 0, 0, 320);
+  usedGradient.addColorStop(0, 'rgba(73,190,255,0.18)');
+  usedGradient.addColorStop(1, 'rgba(73,190,255,0)');
+
+  chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Provisioned Disk',
+          data: provisioned,
+          borderColor: '#8B5CF6',
+          borderWidth: 2,
+          pointRadius: 0,
+          fill: false,
+          tension: 0.3,
+        },
+        {
+          label: 'Used Disk',
+          data: used,
+          borderColor: '#49BEFF',
+          borderWidth: 2,
+          pointRadius: 0,
+          fill: true,
+          backgroundColor: usedGradient,
+          tension: 0.3,
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: isDark ? '#1a1a1a' : '#fff',
+          borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)',
+          borderWidth: 1,
+          titleColor: isDark ? '#ccc' : '#333',
+          bodyColor: isDark ? '#aaa' : '#555',
+          callbacks: {
+            label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y.toFixed(1)} GB`
+          }
+        }
+      },
+      scales: {
+        x: {
+          grid: { color: gridColor },
+          ticks: {
+            color: tickColor, font: { size: 11 },
+            maxTicksLimit: 8,
+            maxRotation: 0,
+          }
+        },
+        y: {
+          grid: { color: gridColor },
+          ticks: {
+            color: tickColor, font: { size: 11 },
+            callback: v => `${v}G`
+          },
+          title: {
+            display: true,
+            text: 'Disk (GB)',
+            color: tickColor,
+            font: { size: 11 }
+          }
+        }
+      }
+    }
+  });
+
+  const last = used[used.length - 1];
+  const prov = provisioned[provisioned.length - 1];
+  const pct = ((last / prov) * 100).toFixed(1);
+  document.getElementById('prov').textContent = prov.toFixed(0) + 'G';
+  document.getElementById('util').textContent = pct + '%';
+  document.getElementById('avail').textContent = (prov - last).toFixed(0) + 'G';
+}
+
+function setRange(btn, hours) {
+  document.querySelectorAll('.tag').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  buildChart(hours);
+}
+
+buildChart(8);
+</script>
