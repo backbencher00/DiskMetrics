@@ -56,3 +56,61 @@ export function generateMockData(period: TimePeriod): DataPoint[] {
       return [];
   }
 }
+
+// --- APPEND THIS TO mockData.ts ---
+
+export const dummyVmList = [
+  { vmName: "PROD-DB-NODE-01", mountPoints: ["/", "/data", "/var/log"] },
+  { vmName: "PROD-APP-01", mountPoints: ["/", "/app/storage"] },
+  { vmName: "STAGING-WEB", mountPoints: ["/"] }
+];
+
+export const dummySurgeResult = {
+  surgeRateGBPerMin: 2.45,
+  surgeRatePctPerMin: 0.25,
+  severity: "HIGH",
+  estimatedMinsToFull: 42,
+  currentUtilizationPct: 70.2,
+  windowMinutes: 15
+};
+
+export const dummyEnrichedSnapshot = {
+  clientId: "client-8821",
+  agentId: "agent-v1-001",
+  vmName: "PROD-DB-NODE-01",
+  hostname: "db-srv-01.internal.cloud",
+  collectedAt: Date.now(),
+  agentVersion: "1.2.4",
+  totalAttachedDisks: 4,
+  totalAttachedStorageBytes: 2199023255552,
+  totalUsedBytes: 1539316278886,
+  totalAvailableBytes: 659706976666,
+  avgUsagePct: 70.2,
+  totalMounts: 3,
+  readOnlyMountCount: 0,
+  criticalInodeMountCount: 1,
+  totalReadIops: 1250,
+  totalWriteIops: 850,
+  surgingMountCount: 1,
+  totalReadThroughputBytesPerSec: 45000000,
+  totalWriteThroughputBytesPerSec: 12000000,
+  blockDevices: [
+    { name: "sda", devicePath: "/dev/sda", sizeBytes: 536870912000, rotational: false, deviceType: "disk", blockType: "physical", mountPoint: "/", unmounted: false },
+    { name: "sdb", devicePath: "/dev/sdb", sizeBytes: 1073741824000, rotational: false, deviceType: "disk", blockType: "physical", mountPoint: "/data", unmounted: false },
+    { name: "sdc", devicePath: "/dev/sdc", sizeBytes: 536870912000, rotational: false, deviceType: "disk", blockType: "physical", mountPoint: "/logs", unmounted: true }
+  ],
+  mounts: [
+    {
+      mountPoint: "/", device: "/dev/sda1", fsType: "ext4", mountMode: "READ_WRITE",
+      totalSizeBytes: 536870912000, usedBytes: 107374182400, usagePct: 20,
+      totalInodes: 1000000, usedInodes: 200000, inodeUsagePct: 20,
+      totalIops: 200, readLatencyMs: 0.8, writeLatencyMs: 1.2, isSurge: false
+    },
+    {
+      mountPoint: "/data", device: "/dev/sdb1", fsType: "xfs", mountMode: "READ_WRITE",
+      totalSizeBytes: 1073741824000, usedBytes: 966367641600, usagePct: 90,
+      totalInodes: 5000000, usedInodes: 4800000, inodeUsagePct: 96,
+      totalIops: 1700, readLatencyMs: 12.5, writeLatencyMs: 18.2, isSurge: true
+    }
+  ]
+};

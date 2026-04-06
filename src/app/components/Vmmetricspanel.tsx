@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { useAuth } from '../context/AuthContext';
+import { dummyEnrichedSnapshot } from '../utils/mockData';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -188,14 +189,20 @@ interface VmMetricsPanelProps {
 
 export function VmMetricsPanel({ vmName }: VmMetricsPanelProps) {
   const { authFetch } = useAuth();
-  const [snap, setSnap]       = useState<EnrichedSnapshot | null>(null);
+  const [snap, setSnap]       = useState<EnrichedSnapshot | null>(dummyEnrichedSnapshot as any);
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState<string | null>(null);
-  const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
+  const [lastRefresh, setLastRefresh] = useState<Date | null>(new Date());
 
   const fetchMetrics = useCallback(() => {
     if (!vmName) return;
-    setLoading(true);
+
+    // Using mock data directly for demo purposes
+    setSnap(dummyEnrichedSnapshot as any);
+    setLastRefresh(new Date());
+    setLoading(false);
+
+    /* Original fetch logic preserved for future backend connection:
     setError(null);
     authFetch(`http://localhost:3117/api/dashboard/vms/over-all-metrics?vmName=${vmName}`)
       .then((res) => {
@@ -208,7 +215,8 @@ export function VmMetricsPanel({ vmName }: VmMetricsPanelProps) {
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [vmName, authFetch]);
+    */
+  }, [vmName]);
 
   // Initial fetch + 15-second polling
   useEffect(() => {
@@ -517,7 +525,6 @@ export function VmMetricsPanel({ vmName }: VmMetricsPanelProps) {
                 </thead>
                 <tbody>
                   {snap.mounts.map((m, i) => {
-                    const s = scoreMountHealth(m);
                     return (
                       <tr key={i} className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors">
                         <td className="px-3 py-2 font-medium font-mono text-foreground whitespace-nowrap">{m.mountPoint}</td>
