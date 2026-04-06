@@ -6,6 +6,8 @@ import { DiskChart } from './components/DiskChart';
 import { LoginPage } from './components/LoginPage';
 import { useAuth } from './context/AuthContext';
 import { OnboardingPage } from './components/OnboardingPage';
+import { VmMetricsPanel } from './components/VmMetricsPanel';
+
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -64,6 +66,10 @@ type SurgeResult = {
   windowMinutes:         number;
 };
 
+// ─── Tab type ─────────────────────────────────────────────────────────────────
+
+type DashTab = "allocation" | "health";
+
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const SURGE_COLOR: Record<string, string> = {
@@ -77,7 +83,7 @@ const SURGE_COLOR: Record<string, string> = {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const parsePercent     = (val?: string) => val ? parseFloat(val.replace("%", "")) || 0 : 0;
+const parsePercent = (val?: string) => val ? parseFloat(val.replace("%", "")) || 0 : 0;
 
 const buildTickFormatter = (totalPoints: number) => (rawTime: string): string => {
   const d = new Date(rawTime);
@@ -105,6 +111,9 @@ function Dashboard() {
   const [selectedMountId, setSelectedMountId] = useState<string>("");
   const [timeRange,       setTimeRange]       = useState<TimeRange>("LAST_8_HOUR");
 
+  // Tab state  ← NEW
+  const [activeTab,       setActiveTab]       = useState<DashTab>("allocation");
+
   // Chart + metrics state
   const [chartData,       setChartData]       = useState<ChartPoint[]>([]);
   const [metrics,         setMetrics]         = useState<DiskMetrics | null>(null);
@@ -115,29 +124,27 @@ function Dashboard() {
   const [sidebarOpen,     setSidebarOpen]     = useState(true);
   const [loading,         setLoading]         = useState(false);
 
-  // Dedup ref — WebSocket only appends points newer than this
+  // Dedup ref
   const latestTimestampRef = useRef<number>(0);
 
-  // ── STEP 1: On login → fetch first 20 VMs, auto-select first VM + mount ──────
+  // ── STEP 1: fetch VMs on login ─────────────────────────────────────────────
   useEffect(() => {
     authFetch(`http://localhost:3117/api/dashboard/vms?page=0&size=20`)
       .then((res) => res.json())
       .then((data: VmListResponse) => {
         setVmList(data.vms);
         setHasMore(data.hasMore);
-
         if (data.vms.length > 0) {
           const firstVm    = data.vms[0];
           const firstMount = firstVm.mountPoints[0] ?? "";
           setSelectedVMId(firstVm.vmName);
           setSelectedMountId(firstMount);
-          // ↑ triggers metrics useEffect automatically
         }
       })
       .catch(console.error);
-  }, []); // runs exactly once on login
+  }, []);
 
-  // ── Load more VMs (pagination — "Load more VMs…" button) ─────────────────────
+  // ── Load more VMs ──────────────────────────────────────────────────────────
   const loadMoreVms = () => {
     const nextPage = page + 1;
     authFetch(`http://localhost:3117/api/dashboard/vms?page=${nextPage}&size=20`)
@@ -150,11 +157,11 @@ function Dashboard() {
       .catch(console.error);
   };
 
-  // ── STEP 2: Fetch historical metrics from Redis whenever selection changes ────
+  // ── STEP 2: historical metrics ────────────────────────────────────────────
   useEffect(() => {
     if (!selectedVMId || !selectedMountId) return;
     setLoading(true);
-    setChartData([]);  // clear immediately so chart shows loading state
+    setChartData([]);
 
     authFetch(
       `http://localhost:3117/api/dashboard/metrics` +
@@ -168,11 +175,8 @@ function Dashboard() {
           diskUtilization: p.utilizationPct,
           timestampMs:     p.timestampMs,
         }));
-
         setChartData(points);
         setSurgeResult(data.surgeResult);
-
-        // Anchor point — WebSocket only appends newer than this
         latestTimestampRef.current = points.length > 0
           ? Math.max(...points.map((p) => p.timestampMs))
           : 0;
@@ -180,9 +184,9 @@ function Dashboard() {
       .catch(console.error)
       .finally(() => setLoading(false));
 
-  }, [selectedVMId, selectedMountId, timeRange]); // re-fires on any tab/VM/mount click
+  }, [selectedVMId, selectedMountId, timeRange]);
 
-  // ── STEP 3: WebSocket — appends live points on top of historical baseline ─────
+  // ── STEP 3: WebSocket live stream ─────────────────────────────────────────
   useEffect(() => {
     if (!token) return;
 
@@ -194,19 +198,11 @@ function Dashboard() {
       onConnect: () => {
         setConnected(true);
 
-        // Chart stream — only append points for the currently viewed VM + mount
         const metricsTopic = `/topic/metrics/${localStorage.getItem("clientId")}/${selectedVMId}/${selectedMountId}`;
         stompClient.subscribe(metricsTopic, (message) => {
           const data: DiskMetrics = JSON.parse(message.body);
-
-          // Ignore metrics not for the selected VM + mount
           if (data.vm_name !== selectedVMId || data.mount_point !== selectedMountId) return;
-
-          const incomingMs = data.date_time
-            ? new Date(data.date_time).getTime()
-            : Date.now();
-
-          // Only append if strictly newer than what Redis already gave us
+          const incomingMs = data.date_time ? new Date(data.date_time).getTime() : Date.now();
           if (incomingMs > latestTimestampRef.current) {
             latestTimestampRef.current = incomingMs;
             setMetrics(data);
@@ -219,9 +215,7 @@ function Dashboard() {
           }
         });
 
-        // Surge stream — fully independent of the chart
         const surgeTopic = `/topic/surge/${localStorage.getItem("clientId")}/${selectedVMId}`;
-
         stompClient.subscribe(surgeTopic, (message) => {
           setSurgeResult(JSON.parse(message.body));
         });
@@ -238,14 +232,14 @@ function Dashboard() {
     stompClient.activate();
     return () => { stompClient.deactivate(); };
 
-  }, [token, logout, selectedVMId, selectedMountId]); // re-subscribes when selection changes
+  }, [token, logout, selectedVMId, selectedMountId]);
 
-  // ── Sidebar handlers ──────────────────────────────────────────────────────────
+  // ── Sidebar handlers ──────────────────────────────────────────────────────
 
   const handleVmClick = (vm: VmSummary) => {
     if (selectedVMId === vm.vmName) return;
     setSelectedVMId(vm.vmName);
-    setSelectedMountId(vm.mountPoints[0] ?? ""); // auto-select first mount
+    setSelectedMountId(vm.mountPoints[0] ?? "");
   };
 
   const handleMountClick = (mountPoint: string) => {
@@ -253,7 +247,7 @@ function Dashboard() {
     setSelectedMountId(mountPoint);
   };
 
-  // ── Derived chart formatting ───────────────────────────────────────────────────
+  // ── Derived chart formatting ───────────────────────────────────────────────
 
   const tickFormatter      = buildTickFormatter(chartData.length);
   const tickInterval       = buildTickInterval(chartData.length);
@@ -263,12 +257,12 @@ function Dashboard() {
     diskUtilization: p.diskUtilization,
   }));
 
-  // ── Render ────────────────────────────────────────────────────────────────────
+  // ── Render ────────────────────────────────────────────────────────────────
 
   return (
     <div className="min-h-screen bg-background flex overflow-hidden">
 
-      {/* ── Sidebar ────────────────────────────────────────────────────────── */}
+      {/* ── Sidebar ─────────────────────────────────────────────────────────── */}
       <aside className={`flex-shrink-0 border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-all duration-300 overflow-hidden ${sidebarOpen ? "w-64" : "w-0"}`}>
         <div className="w-64 h-full flex flex-col">
 
@@ -280,8 +274,6 @@ function Dashboard() {
           <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-0.5">
             {vmList.map((vm) => (
               <div key={vm.vmName}>
-
-                {/* VM row */}
                 <button
                   className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-left transition-colors
                     hover:bg-sidebar-accent hover:text-sidebar-accent-foreground
@@ -291,15 +283,19 @@ function Dashboard() {
                   <span className="flex-1 truncate">{vm.vmName}</span>
                 </button>
 
-                {/* Mount points — only for selected VM */}
                 {selectedVMId === vm.vmName && (
                   <div className="ml-5 mt-0.5 space-y-0.5 pb-1">
                     {vm.mountPoints.map((mp) => (
                       <button key={mp}
                         className={`w-full flex items-center px-3 py-1.5 rounded-md text-xs transition-colors
                           hover:bg-sidebar-accent hover:text-sidebar-accent-foreground
-                          ${selectedMountId === mp ? "bg-sidebar-primary text-sidebar-primary-foreground" : "opacity-80"}`}
-                        onClick={() => handleMountClick(mp)}
+                          ${selectedMountId === mp && activeTab === "allocation"
+                            ? "bg-sidebar-primary text-sidebar-primary-foreground"
+                            : "opacity-80"}`}
+                        onClick={() => {
+                          handleMountClick(mp);
+                          setActiveTab("allocation"); // clicking a mount switches to allocation tab
+                        }}
                       >
                         <span className="font-mono">{mp}</span>
                       </button>
@@ -309,7 +305,6 @@ function Dashboard() {
               </div>
             ))}
 
-            {/* Pagination */}
             {hasMore && (
               <button onClick={loadMoreVms}
                 className="w-full px-3 py-2 text-xs text-muted-foreground hover:bg-sidebar-accent rounded-lg transition-colors">
@@ -318,7 +313,6 @@ function Dashboard() {
             )}
           </nav>
 
-          {/* Surge legend */}
           <div className="px-4 py-3 border-t border-sidebar-border text-[10px] space-y-1.5 opacity-70">
             <p className="uppercase tracking-widest font-semibold mb-1">Surge rate</p>
             {[
@@ -335,7 +329,7 @@ function Dashboard() {
       </aside>
 
       {/* ── Main ─────────────────────────────────────────────────────────────── */}
-      <div className="flex-1 min-w-0 p-8 space-y-8 overflow-y-auto">
+      <div className="flex-1 min-w-0 p-8 space-y-6 overflow-y-auto">
 
         {/* Header */}
         <div className="flex items-start justify-between gap-4">
@@ -357,120 +351,157 @@ function Dashboard() {
           </button>
         </div>
 
-        {/* Connection + data status */}
+        {/* Connection status */}
         <div className="flex items-center gap-4 text-sm font-medium">
           <span>{connected ? "🟢 Live — receiving data" : "🟡 Waiting for backend…"}</span>
-          {chartData.length > 0 && (
+          {activeTab === "allocation" && chartData.length > 0 && (
             <span className="text-muted-foreground">{chartData.length.toLocaleString()} data points</span>
           )}
-          {loading && (
+          {activeTab === "allocation" && loading && (
             <span className="text-muted-foreground animate-pulse">Loading history…</span>
           )}
         </div>
 
-        {/* Time range tag bar */}
-        <div className="flex flex-wrap gap-2">
-          {(Object.keys(TIME_RANGE_LABELS) as TimeRange[]).map((range) => (
+        {/* ── Tab bar ──────────────────────────────────────────────────────── */}
+        <div className="flex items-center gap-1 border-b border-border">
+          {([
+            { id: "allocation", label: "Disk Allocation" },
+            { id: "health",     label: "VM Storage Health" },
+          ] as { id: DashTab; label: string }[]).map(({ id, label }) => (
             <button
-              key={range}
-              onClick={() => setTimeRange(range)}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors
-                ${timeRange === range
-                  ? "bg-primary text-primary-foreground border-primary"
-                  : "border-border text-muted-foreground hover:bg-muted"}`}
+              key={id}
+              onClick={() => setActiveTab(id)}
+              className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px ${
+                activeTab === id
+                  ? "border-primary text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground hover:border-border"
+              }`}
             >
-              {TIME_RANGE_LABELS[range]}
+              {label}
             </button>
           ))}
         </div>
 
-        {/* Surge card */}
-        {surgeResult && (
-          <Card className="border-l-4" style={{ borderLeftColor: SURGE_COLOR[surgeResult.severity] }}>
-            <CardContent className="pt-5 flex flex-wrap gap-8 items-center">
-              <div>
-                <p className="text-xs text-muted-foreground uppercase tracking-wide">Surge Rate</p>
-                <p className="text-2xl font-semibold">
-                  {surgeResult.surgeRateGBPerMin > 0 ? "+" : ""}
-                  {surgeResult.surgeRateGBPerMin.toFixed(3)} GB/min
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground uppercase tracking-wide">% / min</p>
-                <p className="text-2xl font-semibold">{surgeResult.surgeRatePctPerMin.toFixed(2)}%</p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground uppercase tracking-wide">Severity</p>
-                <span className="px-2 py-1 rounded text-white text-xs font-bold"
-                  style={{ backgroundColor: SURGE_COLOR[surgeResult.severity] }}>
-                  {surgeResult.severity}
-                </span>
-              </div>
-              {surgeResult.estimatedMinsToFull && (
-                <div>
-                  <p className="text-xs text-muted-foreground uppercase tracking-wide">Disk Full In</p>
-                  <p className="text-2xl font-semibold">
-                    {surgeResult.estimatedMinsToFull < 60
-                      ? `${surgeResult.estimatedMinsToFull.toFixed(0)} min`
-                      : `${(surgeResult.estimatedMinsToFull / 60).toFixed(1)} hrs`}
-                  </p>
+        {/* ── Tab: Disk Allocation ─────────────────────────────────────────── */}
+        {activeTab === "allocation" && (
+          <div className="space-y-6">
+
+            {/* Time range tag bar */}
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(TIME_RANGE_LABELS) as TimeRange[]).map((range) => (
+                <button
+                  key={range}
+                  onClick={() => setTimeRange(range)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors
+                    ${timeRange === range
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "border-border text-muted-foreground hover:bg-muted"}`}
+                >
+                  {TIME_RANGE_LABELS[range]}
+                </button>
+              ))}
+            </div>
+
+            {/* Surge card */}
+            {surgeResult && (
+              <Card className="border-l-4" style={{ borderLeftColor: SURGE_COLOR[surgeResult.severity] }}>
+                <CardContent className="pt-5 flex flex-wrap gap-8 items-center">
+                  <div>
+                    <p className="text-xs text-muted-foreground uppercase tracking-wide">Surge Rate</p>
+                    <p className="text-2xl font-semibold">
+                      {surgeResult.surgeRateGBPerMin > 0 ? "+" : ""}
+                      {surgeResult.surgeRateGBPerMin.toFixed(3)} GB/min
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground uppercase tracking-wide">% / min</p>
+                    <p className="text-2xl font-semibold">{surgeResult.surgeRatePctPerMin.toFixed(2)}%</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground uppercase tracking-wide">Severity</p>
+                    <span className="px-2 py-1 rounded text-white text-xs font-bold"
+                      style={{ backgroundColor: SURGE_COLOR[surgeResult.severity] }}>
+                      {surgeResult.severity}
+                    </span>
+                  </div>
+                  {surgeResult.estimatedMinsToFull && (
+                    <div>
+                      <p className="text-xs text-muted-foreground uppercase tracking-wide">Disk Full In</p>
+                      <p className="text-2xl font-semibold">
+                        {surgeResult.estimatedMinsToFull < 60
+                          ? `${surgeResult.estimatedMinsToFull.toFixed(0)} min`
+                          : `${(surgeResult.estimatedMinsToFull / 60).toFixed(1)} hrs`}
+                      </p>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Chart */}
+            <Card>
+              <CardHeader>
+                <div className="flex flex-wrap justify-between items-center gap-4">
+                  <CardTitle>Disk Allocation vs Time</CardTitle>
+                  <div className="flex items-center gap-6 text-sm border rounded-lg px-4 py-2">
+                    <div>
+                      <p className="text-muted-foreground text-xs">Virtual Machine</p>
+                      <p className="font-medium">{selectedVMId || metrics?.vm_name || "—"}</p>
+                    </div>
+                    <div className="w-px h-8 bg-border" />
+                    <div>
+                      <p className="text-muted-foreground text-xs">Mount Point</p>
+                      <p className="font-medium font-mono">{selectedMountId || metrics?.mount_point || "—"}</p>
+                    </div>
+                  </div>
                 </div>
-              )}
-            </CardContent>
-          </Card>
+              </CardHeader>
+              <CardContent>
+                {chartData.length === 0 ? (
+                  <div className="h-[400px] flex items-center justify-center text-muted-foreground">
+                    {loading ? "Loading historical data…" : "Waiting for data from backend…"}
+                  </div>
+                ) : (
+                  <div className="h-[400px]">
+                    <DiskChart
+                      data={formattedChartData}
+                      title="Current Disk Allocation"
+                      tickFormatter={tickFormatter}
+                      tickInterval={tickInterval}
+                    />
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Metric cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <Card>
+                <CardHeader><CardTitle className="text-sm font-medium text-muted-foreground">Current Provisioned Disk</CardTitle></CardHeader>
+                <CardContent><div className="text-2xl font-semibold">{metrics?.current_provisioned_disc || "--"}</div></CardContent>
+              </Card>
+              <Card>
+                <CardHeader><CardTitle className="text-sm font-medium text-muted-foreground">Current Utilisation</CardTitle></CardHeader>
+                <CardContent><div className="text-2xl font-semibold">{metrics?.current_disc_utilization || "--"}</div></CardContent>
+              </Card>
+              <Card>
+                <CardHeader><CardTitle className="text-sm font-medium text-muted-foreground">Available Storage</CardTitle></CardHeader>
+                <CardContent><div className="text-2xl font-semibold">{metrics?.average_utilization || "--"}</div></CardContent>
+              </Card>
+            </div>
+          </div>
         )}
 
-        {/* Chart */}
-        <Card>
-          <CardHeader>
-            <div className="flex flex-wrap justify-between items-center gap-4">
-              <CardTitle>Disk Allocation vs Time</CardTitle>
-              <div className="flex items-center gap-6 text-sm border rounded-lg px-4 py-2">
-                <div>
-                  <p className="text-muted-foreground text-xs">Virtual Machine</p>
-                  <p className="font-medium">{selectedVMId || metrics?.vm_name || "—"}</p>
-                </div>
-                <div className="w-px h-8 bg-border" />
-                <div>
-                  <p className="text-muted-foreground text-xs">Mount Point</p>
-                  <p className="font-medium font-mono">{selectedMountId || metrics?.mount_point || "—"}</p>
-                </div>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-            {chartData.length === 0 ? (
-              <div className="h-[400px] flex items-center justify-center text-muted-foreground">
-                {loading ? "Loading historical data…" : "Waiting for data from backend…"}
-              </div>
-            ) : (
-              <div className="h-[400px]">
-                <DiskChart
-                  data={formattedChartData}
-                  title="Current Disk Allocation"
-                  tickFormatter={tickFormatter}
-                  tickInterval={tickInterval}
-                />
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        {/* ── Tab: VM Storage Health ───────────────────────────────────────── */}
+        {activeTab === "health" && selectedVMId && (
+          <VmMetricsPanel vmName={selectedVMId} />
+        )}
 
-        {/* Metric cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Card>
-            <CardHeader><CardTitle className="text-sm font-medium text-muted-foreground">Current Provisioned Disk</CardTitle></CardHeader>
-            <CardContent><div className="text-2xl font-semibold">{metrics?.current_provisioned_disc || "--"}</div></CardContent>
-          </Card>
-          <Card>
-            <CardHeader><CardTitle className="text-sm font-medium text-muted-foreground">Current Utilisation</CardTitle></CardHeader>
-            <CardContent><div className="text-2xl font-semibold">{metrics?.current_disc_utilization || "--"}</div></CardContent>
-          </Card>
-          <Card>
-            <CardHeader><CardTitle className="text-sm font-medium text-muted-foreground">Available Storage</CardTitle></CardHeader>
-            <CardContent><div className="text-2xl font-semibold">{metrics?.average_utilization || "--"}</div></CardContent>
-          </Card>
-        </div>
+        {activeTab === "health" && !selectedVMId && (
+          <div className="flex items-center justify-center h-64 text-muted-foreground">
+            Select a VM from the sidebar to view its storage health.
+          </div>
+        )}
 
       </div>
     </div>
